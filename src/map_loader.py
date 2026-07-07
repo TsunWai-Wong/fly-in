@@ -1,5 +1,5 @@
-from pydantic import BaseModel, Field, ValidationError
-from typing import List, Dict, Optional
+from pydantic import BaseModel, Field, ValidationError, model_validator
+from typing import List, Dict, Optional, Self
 from enum import Enum
 import re
 
@@ -35,7 +35,16 @@ class Graph(BaseModel):
     connections: List[Connection]
 
     # different from hub 1, ab and ba cannot exist at the same time
-    # A validation function will be implemented here
+    @model_validator(mode='after')
+    def check_duplicated_connections(self) -> Self:
+        for i in range(len(self.connections)):
+            for j in range(i + 1, len(self.connections)):
+                conncetion_1 = self.connections[i]
+                conncetion_2 = self.connections[j]
+                if (conncetion_1.hub_1.name == conncetion_2.hub_2.name
+                   and conncetion_1.hub_2.name == conncetion_2.hub_1.name):
+                    raise ValueError("Duplicated connections found")
+        return self
 
 
 class MapLoader:
@@ -43,7 +52,7 @@ class MapLoader:
         self.file_path = file_path
         self.graph_spec = self._load_graph()
 
-    def _extract_hub(line: str) -> Dict:
+    def _extract_hub(self, line: str) -> Dict:
         meta = {}
         bracket_match = re.search(r"\[(.*?)\]", line)
         if bracket_match:
@@ -69,6 +78,8 @@ class MapLoader:
             raise ValueError(f"Invalid hub type: {line}")
 
         name = parts[1]
+        if "-" in name:
+            raise ValueError(f"Hub name cannot contain '-': {line}")
         x_coordinate = int(parts[2])
         y_coordinate = int(parts[3])
 
@@ -93,7 +104,7 @@ class MapLoader:
             "max_drones": max_drones,
         }
 
-    def _extract_connection(line: str, hubs: Dict[str, Hub]) -> Dict:
+    def _extract_connection(self, line: str, hubs: Dict[str, Hub]) -> Dict:
         line = line.split(":", 1)[1].strip()
         meta = {}
 
@@ -109,12 +120,11 @@ class MapLoader:
 
             line = line[:bracket_match.start()].strip()
 
-        parts = line.split()
-        if len(parts) < 2:
+        parts = line.split("-", 1)
+        if len(parts) != 2:
             raise ValueError(f"Invalid connection line: {line}")
-
-        hub_1 = hubs.get((parts[0].split("-", 1)[1]))
-        hub_2 = hubs.get((parts[1].split("-", 1)[1]))
+        hub_1 = hubs.get(parts[0])
+        hub_2 = hubs.get(parts[1])
 
         if not hub_1 or not hub_2:
             raise ValueError(f"The hub name specified in connection is not found: {line}")
@@ -138,32 +148,33 @@ class MapLoader:
         end_hub = None
         hubs: Dict[str, Hub] = {}
         connections: List[Connection] = []
+        number_lines_read = 0
 
         try:
             with open(self.file_path, 'r') as file:
                 for line_number, line in enumerate(file):
                     line = line.strip()
+                    if line.startswith("#") or not line:
+                        continue
+                    number_lines_read += 1
                     if line.startswith("nb_drones:"):
-                        if line_number == 0:
-                            nb_drones = int(line.split(":", 1)[1].strip())
-                        else:
+                        if number_lines_read != 1:
                             raise ValueError("number of drones must be defined on the first line")
+                        nb_drones = int(line.split(":", 1)[1].strip())
                     elif line.startswith("start_hub: "):
                         if start_hub is not None:
-                            raise ValueError("Multiple start_hub entries found")
+                            raise ValueError(f"Multiple start_hub entries found: {line}")
                         hub = Hub(**self._extract_hub(line))
                         start_hub = hub
-                        # ???
                         if hub.name in hubs:
                             raise ValueError(f"Hub names cannot be duplicated: {hub.name}")
                         hubs[hub.name] = hub
 
                     elif line.startswith("end_hub: "):
                         if end_hub is not None:
-                            raise ValueError("Multiple end_hub entries found")
+                            raise ValueError(f"Multiple end_hub entries found: {line}")
                         hub = Hub(**self._extract_hub(line))
                         end_hub = hub
-                        # ???
                         if hub.name in hubs:
                             raise ValueError(f"Hub names cannot be duplicated: {hub.name}")
                         hubs[hub.name] = hub
@@ -175,14 +186,15 @@ class MapLoader:
                     elif line.startswith("connection: "):
                         connection_dict = self._extract_connection(line, hubs)
                         connections.append(Connection(**connection_dict))
-                    elif line.startswith("#") or not line:
-                        continue
                     else:
                         raise ValueError(
                             f"Unknown directive at line "
                             f"{line_number}: {line}"
                         )
-
+            if start_hub is None or not isinstance(start_hub, Hub):
+                raise ValueError(f"Invalid start_hub: {start_hub}")
+            if end_hub is None or not isinstance(end_hub, Hub):
+                raise ValueError(f"Invalid end_hub: {end_hub}")
             return Graph(
                 nb_drones=nb_drones,
                 start_hub=start_hub,
