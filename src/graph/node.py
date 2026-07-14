@@ -20,9 +20,21 @@ class Node(BaseModel):
     max_drones: int = Field(ge=1)  # default: 1
     connected_nodes: List[Node] = Field(default_factory=list)
 
+    def __hash__(self) -> int:
+        return hash(self.name)
+
     def add_connected_nodes(self, node: Node) -> None:
         if node not in self.connected_nodes:
             self.connected_nodes.append(node)
 
     def get_connected_nodes(self) -> List[Node]:
         return self.connected_nodes
+
+    def get_capacity(self) -> int:
+        return self.max_drones
+
+    def is_blocked(self) -> bool:
+        return self.zone_type == ZoneType.BLOCKED
+
+    def is_restricted(self) -> bool:
+        return self.zone_type == ZoneType.RESTRICTED
