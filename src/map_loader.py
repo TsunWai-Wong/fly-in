@@ -11,7 +11,7 @@ class ZoneType(Enum):
     PRIORITY = "priority"
 
 
-class Hub(BaseModel):
+class Node(BaseModel):
     name: str
     x_coordinate: int
     y_coordinate: int
@@ -21,18 +21,18 @@ class Hub(BaseModel):
     max_drones: int = Field(ge=1)  # default: 1
 
 
-class Connection(BaseModel):
-    hub_1: Hub
-    hub_2: Hub
+class Edge(BaseModel):
+    hub_1: Node
+    hub_2: Node
     max_link_capacity: int = Field(ge=1)  # default: 1
 
 
 class Graph(BaseModel):
     nb_drones: int = Field(gt=0)
-    start_hub: Hub
-    end_hub: Hub
-    hubs: List[Hub]
-    connections: List[Connection]
+    start_hub: Node
+    end_hub: Node
+    hubs: List[Node]
+    connections: List[Edge]
 
     # different from hub 1, ab and ba cannot exist at the same time
     @model_validator(mode='after')
@@ -104,7 +104,7 @@ class MapLoader:
             "max_drones": max_drones,
         }
 
-    def _extract_connection(self, line: str, hubs: Dict[str, Hub]) -> Dict:
+    def _extract_connection(self, line: str, hubs: Dict[str, Node]) -> Dict:
         line = line.split(":", 1)[1].strip()
         meta = {}
 
@@ -127,9 +127,11 @@ class MapLoader:
         hub_2 = hubs.get(parts[1])
 
         if not hub_1 or not hub_2:
-            raise ValueError(f"The hub name specified in connection is not found: {line}")
+            raise ValueError("The hub name specified in connection "
+                             f"is not found: {line}")
         if hub_1.name == hub_2.name:
-            raise ValueError(f"Connection must link two different hubs: {line}")
+            raise ValueError("Connection must link two different hubs: "
+                             f"{line}")
 
         if "max_link_capacity" in meta:
             max_link_capacity = int(meta.get("max_link_capacity", 1))
@@ -146,8 +148,8 @@ class MapLoader:
         nb_drones = 0
         start_hub = None
         end_hub = None
-        hubs: Dict[str, Hub] = {}
-        connections: List[Connection] = []
+        hubs: Dict[str, Node] = {}
+        connections: List[Edge] = []
         number_lines_read = 0
 
         try:
@@ -159,41 +161,47 @@ class MapLoader:
                     number_lines_read += 1
                     if line.startswith("nb_drones:"):
                         if number_lines_read != 1:
-                            raise ValueError("number of drones must be defined on the first line")
+                            raise ValueError("number of drones must be "
+                                             "defined on ""the first line")
                         nb_drones = int(line.split(":", 1)[1].strip())
                     elif line.startswith("start_hub: "):
                         if start_hub is not None:
-                            raise ValueError(f"Multiple start_hub entries found: {line}")
-                        hub = Hub(**self._extract_hub(line))
+                            raise ValueError("Multiple start_hub entries "
+                                             f"found: {line}")
+                        hub = Node(**self._extract_hub(line))
                         start_hub = hub
                         if hub.name in hubs:
-                            raise ValueError(f"Hub names cannot be duplicated: {hub.name}")
+                            raise ValueError("Hub names cannot be duplicated: "
+                                             f"{hub.name}")
                         hubs[hub.name] = hub
 
                     elif line.startswith("end_hub: "):
                         if end_hub is not None:
-                            raise ValueError(f"Multiple end_hub entries found: {line}")
-                        hub = Hub(**self._extract_hub(line))
+                            raise ValueError("Multiple end_hub entries found: "
+                                             f"{line}")
+                        hub = Node(**self._extract_hub(line))
                         end_hub = hub
                         if hub.name in hubs:
-                            raise ValueError(f"Hub names cannot be duplicated: {hub.name}")
+                            raise ValueError("Hub names cannot be duplicated: "
+                                             f"{hub.name}")
                         hubs[hub.name] = hub
                     elif line.startswith("hub: "):
-                        hub = Hub(**self._extract_hub(line))
+                        hub = Node(**self._extract_hub(line))
                         if hub.name in hubs:
-                            raise ValueError(f"Duplicate hub name: {hub.name}")
+                            raise ValueError("Duplicate hub name: "
+                                             f"{hub.name}")
                         hubs[hub.name] = hub
                     elif line.startswith("connection: "):
                         connection_dict = self._extract_connection(line, hubs)
-                        connections.append(Connection(**connection_dict))
+                        connections.append(Edge(**connection_dict))
                     else:
                         raise ValueError(
                             f"Unknown directive at line "
                             f"{line_number}: {line}"
                         )
-            if start_hub is None or not isinstance(start_hub, Hub):
+            if start_hub is None or not isinstance(start_hub, Node):
                 raise ValueError(f"Invalid start_hub: {start_hub}")
-            if end_hub is None or not isinstance(end_hub, Hub):
+            if end_hub is None or not isinstance(end_hub, Node):
                 raise ValueError(f"Invalid end_hub: {end_hub}")
             return Graph(
                 nb_drones=nb_drones,
