@@ -9,3 +9,11 @@ class Edge(BaseModel):
 
     def get_capacity(self) -> int:
         return self.max_link_capacity
+
+    def get_connected_node(self, node: Node) -> Node | None:
+        if self.hub_1 == node:
+            return self.hub_2
+        elif self.hub_2 == node:
+            return self.hub_1
+        else:
+            return None

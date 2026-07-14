@@ -38,3 +38,6 @@ class Node(BaseModel):
 
     def is_restricted(self) -> bool:
         return self.zone_type == ZoneType.RESTRICTED
+
+    def is_priority(self) -> bool:
+        return self.zone_type == ZoneType.PRIORITY
