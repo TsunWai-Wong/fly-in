@@ -175,6 +175,13 @@ class MapLoader:
             if end_hub is None or not isinstance(end_hub, Node):
                 raise ValueError(f"Invalid end_hub: {end_hub}")
 
+            # Start and end zones are exempt from occupancy limits: all
+            # drones may share the start initially, and all delivered
+            # drones may share the end. nb_drones is a finite stand-in
+            # for "unlimited", since capacity can never need to exceed it.
+            start_hub.max_drones = nb_drones
+            end_hub.max_drones = nb_drones
+
             for node in hubs.values():
                 node.connected_nodes = self._get_connected_nodes(node,
                                                                  connections)
