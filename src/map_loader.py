@@ -1,50 +1,10 @@
-from pydantic import BaseModel, Field, ValidationError, model_validator
-from typing import List, Dict, Optional, Self
-from enum import Enum
+from pydantic import ValidationError
+from typing import List, Dict
 import re
 
-
-class ZoneType(Enum):
-    NORMAL = "normal"
-    BLOCKED = "blocked"
-    RESTRICTED = "restricted"
-    PRIORITY = "priority"
-
-
-class Node(BaseModel):
-    name: str
-    x_coordinate: int
-    y_coordinate: int
-    type: str  # start, end, regular
-    zone_type: ZoneType  # default: normal
-    color: Optional[str]   # default: none
-    max_drones: int = Field(ge=1)  # default: 1
-
-
-class Edge(BaseModel):
-    hub_1: Node
-    hub_2: Node
-    max_link_capacity: int = Field(ge=1)  # default: 1
-
-
-class Graph(BaseModel):
-    nb_drones: int = Field(gt=0)
-    start_hub: Node
-    end_hub: Node
-    hubs: List[Node]
-    connections: List[Edge]
-
-    # different from hub 1, ab and ba cannot exist at the same time
-    @model_validator(mode='after')
-    def check_duplicated_connections(self) -> Self:
-        for i in range(len(self.connections)):
-            for j in range(i + 1, len(self.connections)):
-                conncetion_1 = self.connections[i]
-                conncetion_2 = self.connections[j]
-                if (conncetion_1.hub_1.name == conncetion_2.hub_2.name
-                   and conncetion_1.hub_2.name == conncetion_2.hub_1.name):
-                    raise ValueError("Duplicated connections found")
-        return self
+from src.graph.node import Node, ZoneType
+from src.graph.edge import Edge
+from src.graph.graph import Graph
 
 
 class MapLoader:
@@ -144,6 +104,17 @@ class MapLoader:
             "max_link_capacity": max_link_capacity,
         }
 
+    def _get_connected_nodes(self,
+                             node: Node,
+                             connections: List[Edge]) -> List[Node]:
+        connected_nodes = []
+        for edge in connections:
+            if edge.hub_1.name == node.name:
+                connected_nodes.append(edge.hub_2)
+            elif edge.hub_2.name == node.name:
+                connected_nodes.append(edge.hub_1)
+        return connected_nodes
+
     def _load_graph(self) -> Graph:
         nb_drones = 0
         start_hub = None
@@ -203,6 +174,11 @@ class MapLoader:
                 raise ValueError(f"Invalid start_hub: {start_hub}")
             if end_hub is None or not isinstance(end_hub, Node):
                 raise ValueError(f"Invalid end_hub: {end_hub}")
+
+            for node in hubs.values():
+                node.connected_nodes = self._get_connected_nodes(node,
+                                                                 connections)
+
             return Graph(
                 nb_drones=nb_drones,
                 start_hub=start_hub,
@@ -215,3 +191,5 @@ class MapLoader:
             raise FileNotFoundError(f"File not found: {self.file_path}")
         except ValidationError as e:
             raise ValueError(f"Invalid graph specification: {e}")
+        except Exception as e:
+            raise ValueError(f"Error loading graph: {e}")
